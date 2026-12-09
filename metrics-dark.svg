@@ -16,7 +16,7 @@
 <text x="0" y="116" class="k">pretty much whatever else I get into.</text>
 <text x="0" y="156" class="h">Activity</text>
 <text x="0" y="188" class="k">Contributions</text>
-<text x="220" y="188" class="v" text-anchor="end">5,393</text>
+<text x="220" y="188" class="v" text-anchor="end">5,394</text>
 <text x="0" y="215" class="k">Pull requests opened</text>
 <text x="220" y="215" class="v" text-anchor="end">40</text>
 <text x="0" y="242" class="k">Merged</text>
@@ -40,7 +40,7 @@
 <text x="560" y="188" class="k">Stars received</text>
 <text x="780" y="188" class="v" text-anchor="end">332</text>
 <text x="560" y="215" class="k">Forks</text>
-<text x="780" y="215" class="v" text-anchor="end">25</text>
+<text x="780" y="215" class="v" text-anchor="end">24</text>
 <text x="560" y="242" class="k">Followers</text>
 <text x="780" y="242" class="v" text-anchor="end">13</text>
 <text x="560" y="269" class="k">Following</text>
@@ -161,7 +161,7 @@
 <rect x="733.4" y="793.0" width="10.66" height="3.0" fill="#3fb950"/>
 <rect x="748.6" y="793.0" width="10.66" height="3.0" fill="#3fb950"/>
 <rect x="763.8" y="768.8" width="10.66" height="27.2" fill="#3fb950"/>
-<rect x="779.1" y="769.6" width="10.66" height="26.4" fill="#3fb950"/>
+<rect x="779.1" y="769.2" width="10.66" height="26.8" fill="#3fb950"/>
 <text x="0.0" y="812" class="lg">Jan</text>
 <text x="30.5" y="812" class="lg">Feb</text>
 <text x="137.1" y="812" class="lg">Mar</text>
