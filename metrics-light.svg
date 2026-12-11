@@ -16,7 +16,7 @@
 <text x="0" y="116" class="k">pretty much whatever else I get into.</text>
 <text x="0" y="156" class="h">Activity</text>
 <text x="0" y="188" class="k">Contributions</text>
-<text x="220" y="188" class="v" text-anchor="end">5,395</text>
+<text x="220" y="188" class="v" text-anchor="end">5,450</text>
 <text x="0" y="215" class="k">Pull requests opened</text>
 <text x="220" y="215" class="v" text-anchor="end">40</text>
 <text x="0" y="242" class="k">Merged</text>
@@ -29,13 +29,13 @@
 <text x="280" y="188" class="k">Repositories</text>
 <text x="500" y="188" class="v" text-anchor="end">82  (50 public)</text>
 <text x="280" y="215" class="k">Releases</text>
-<text x="500" y="215" class="v" text-anchor="end">118</text>
+<text x="500" y="215" class="v" text-anchor="end">119</text>
 <text x="280" y="242" class="k">Packages</text>
 <text x="500" y="242" class="v" text-anchor="end">0</text>
 <text x="280" y="269" class="k">Licensed</text>
 <text x="500" y="269" class="v" text-anchor="end">48 of 82</text>
 <text x="280" y="296" class="k">Storage</text>
-<text x="500" y="296" class="v" text-anchor="end">8,135 MB</text>
+<text x="500" y="296" class="v" text-anchor="end">8,136 MB</text>
 <text x="560" y="156" class="h">Reach</text>
 <text x="560" y="188" class="k">Stars received</text>
 <text x="780" y="188" class="v" text-anchor="end">332</text>
@@ -93,11 +93,11 @@
 <text x="495" y="569" class="v" text-anchor="end">★ 12</text>
 <text x="560" y="429" class="h">Recently active</text>
 <circle cx="564" cy="457" r="4" fill="#3178c6"/>
-<text x="574" y="461" class="k">Track-Birthdays...</text>
+<text x="574" y="461" class="k">Track-Birthdays</text>
 <circle cx="564" cy="484" r="4" fill="#3178c6"/>
-<text x="574" y="488" class="k">ZapQR</text>
+<text x="574" y="488" class="k">Track-Birthdays...</text>
 <circle cx="564" cy="511" r="4" fill="#3178c6"/>
-<text x="574" y="515" class="k">Track-Birthdays</text>
+<text x="574" y="515" class="k">ZapQR</text>
 <circle cx="564" cy="538" r="4" fill="#f1e05a"/>
 <text x="574" y="542" class="k">BDTools-API</text>
 <circle cx="564" cy="565" r="4" fill="#3178c6"/>
@@ -148,7 +148,7 @@
 <rect x="535.4" y="726.0" width="10.66" height="70.0" fill="#3fb950"/>
 <rect x="550.6" y="759.3" width="10.66" height="36.7" fill="#3fb950"/>
 <rect x="565.8" y="751.9" width="10.66" height="44.1" fill="#3fb950"/>
-<rect x="581.1" y="782.6" width="10.66" height="13.4" fill="#3fb950"/>
+<rect x="581.1" y="782.2" width="10.66" height="13.8" fill="#3fb950"/>
 <rect x="596.3" y="783.5" width="10.66" height="12.5" fill="#3fb950"/>
 <rect x="611.5" y="782.2" width="10.66" height="13.8" fill="#3fb950"/>
 <rect x="626.7" y="777.0" width="10.66" height="19.0" fill="#3fb950"/>
@@ -161,7 +161,7 @@
 <rect x="733.4" y="793.0" width="10.66" height="3.0" fill="#3fb950"/>
 <rect x="748.6" y="793.0" width="10.66" height="3.0" fill="#3fb950"/>
 <rect x="763.8" y="768.8" width="10.66" height="27.2" fill="#3fb950"/>
-<rect x="779.1" y="768.8" width="10.66" height="27.2" fill="#3fb950"/>
+<rect x="779.1" y="748.5" width="10.66" height="47.5" fill="#3fb950"/>
 <text x="0.0" y="812" class="lg">Jan</text>
 <text x="30.5" y="812" class="lg">Feb</text>
 <text x="137.1" y="812" class="lg">Mar</text>
