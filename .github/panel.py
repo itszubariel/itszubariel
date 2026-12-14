@@ -386,32 +386,39 @@ def esc(s):
     return (str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
 
 
+# Black and white, after zubs.me.
 THEMES = {
     "light": {
-        "bg": "#fbfbfe", "card": "#ffffff", "edge": "#dcdce8", "fg": "#16162a",
-        "muted": "#62627c", "faint": "#ececf4", "glow": 0.16,
-        "a": "#6d28d9", "b": "#0891b2", "c": "#db2777",
-        "levels": ["#e6e6f0", "#c4b5fd", "#8b5cf6", "#6d28d9", "#db2777"],
+        "bg": "#ffffff", "card": "#ffffff", "ink": "#050505", "fg": "#050505",
+        "muted": "#666666", "edge": "#dedede", "faint": "#efefef", "glow": 0.07,
+        "levels": ["#ececec", "#c4c4c4", "#8f8f8f", "#525252", "#111111"],
     },
     "dark": {
-        "bg": "#090b14", "card": "#10131f", "edge": "#252a3d", "fg": "#f4f5ff",
-        "muted": "#8b90ab", "faint": "#1a1e2e", "glow": 0.28,
-        "a": "#a78bfa", "b": "#22d3ee", "c": "#f472b6",
-        "levels": ["#1b2033", "#3b2f73", "#6d4fd6", "#22b8d6", "#7df9ff"],
+        "bg": "#050505", "card": "#050505", "ink": "#ffffff", "fg": "#ffffff",
+        "muted": "#8a8a8a", "edge": "#222222", "faint": "#141414", "glow": 0.10,
+        "levels": ["#161616", "#4a4a4a", "#7d7d7d", "#bcbcbc", "#ffffff"],
     },
 }
 
-# github-linguist colours, so the bar matches every other language bar on the site.
-LANG_COLOURS = {
-    "Python": "#3572A5", "TypeScript": "#3178c6", "HTML": "#e34c26",
-    "JavaScript": "#f1e05a", "Swift": "#F05138", "Astro": "#ff5a03",
-    "Shell": "#89e051", "CSS": "#663399", "Go": "#00ADD8", "Ruby": "#701516",
-    "Rust": "#dea584", "Java": "#b07219",
-}
-FALLBACK_COLOUR = "#8b949e"
+# Languages are told apart by shade, largest first.
+SHADES = [1, 0.68, 0.46, 0.29, 0.17]
 
-SANS = '"Mona Sans VF", -apple-system, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif'
-MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace'
+# The site's three typefaces. An SVG shown in a README cannot fetch anything,
+# so they are embedded.
+FONTS = {"Unbounded": "unbounded", "Space Grotesk": "space-grotesk",
+         "JetBrains Mono": "jetbrains-mono"}
+DISPLAY = '"Unbounded", sans-serif'
+SANS = '"Space Grotesk", -apple-system, "Segoe UI", Helvetica, Arial, sans-serif'
+MONO = '"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace'
+
+
+def font_faces():
+    out = []
+    for family, stem in FONTS.items():
+        data = (Path(__file__).parent / "fonts" / f"{stem}.woff2").read_bytes()
+        out.append(f'@font-face {{ font-family: "{family}"; font-weight: 400 800; '
+                   f'src: url(data:font/woff2;base64,{base64.b64encode(data).decode("ascii")}) format("woff2"); }}')
+    return "\n".join(out)
 
 W = 840
 GAP = 14
@@ -450,23 +457,22 @@ def hero(d, c, y):
     out = [card(0, y, W, h)]
     out.append(f'<clipPath id="heroclip"><rect x="0" y="{y}" width="{W}" height="{h}" rx="14"/></clipPath>')
     out.append(f'<g clip-path="url(#heroclip)"><rect x="0" y="{y}" width="{W}" height="{h}" fill="url(#dots)"/>')
-    for i, (cx, cy, r, col) in enumerate([(120, 10, 210, "a"), (520, 210, 230, "b"), (800, 20, 190, "c")]):
-        out.append(f'<circle cx="{cx}" cy="{y+cy}" r="{r}" fill="url(#blob-{col})" class="drift d{i}"/>')
+    out.append(f'<circle cx="420" cy="{y-60}" r="330" fill="url(#light)" class="drift"/>')
     out.append('</g>')
 
     cx, cy = 84, y + 100
-    out.append(f'<circle cx="{cx}" cy="{cy}" r="58" fill="none" stroke="url(#brand)" '
-               f'stroke-width="3" stroke-linecap="round" stroke-dasharray="120 40 60 30 80 34" class="spin"/>')
+    out.append(f'<circle cx="{cx}" cy="{cy}" r="58" fill="none" stroke="{c["ink"]}" '
+               f'stroke-width="2" stroke-linecap="round" stroke-dasharray="120 40 60 30 80 34" class="spin"/>')
     out.append(f'<circle cx="{cx}" cy="{cy}" r="50" fill="{c["faint"]}"/>')
     if d["avatar_b64"]:
         mime = "jpeg" if d["avatar_b64"].startswith("/9j/") else "png"
         out.append(f'<clipPath id="avatarclip"><circle cx="{cx}" cy="{cy}" r="50"/></clipPath>')
         out.append(f'<image x="{cx-50}" y="{cy-50}" width="100" height="100" '
-                   f'href="data:image/{mime};base64,{d["avatar_b64"]}" clip-path="url(#avatarclip)"/>')
+                   f'href="data:image/{mime};base64,{d["avatar_b64"]}" clip-path="url(#avatarclip)" style="filter:grayscale(1)"/>')
 
     out.append(text(166, y + 62, d["name"], "name"))
     out.append(text(168, y + 86, f"@{OWNER}", "handle"))
-    for i, line in enumerate(wrap(d["bio"] or "", 52)[:3]):
+    for i, line in enumerate(wrap(d["bio"] or "", 50)[:3]):
         out.append(text(168, y + 114 + i * 19, line, "body"))
     joined = f'{n_years(d["years"])} years on GitHub'
     out.append(text(168, y + 178, f'{joined}  ·  {n(d["followers"])} followers  ·  '
@@ -491,7 +497,7 @@ def tiles(d, c, y):
     for i, (label, value, sub) in enumerate(items):
         x = i * (w + GAP)
         out.append(f'<g class="rise"{delay(0.1 + i * 0.1)}>' + card(x, y, w, h))
-        out.append(f'<rect x="{x+20:.1f}" y="{y}" width="36" height="3" rx="1.5" fill="url(#brand)"/>')
+        out.append(f'<rect x="{x+20:.1f}" y="{y}" width="36" height="3" rx="1.5" fill="{c["ink"]}"/>')
         out.append(text(x + 20, y + 28, label.upper(), "title"))
         out.append(text(x + 20, y + 62, value, "big"))
         out.append(text(x + 20, y + 79, sub, "small"))
@@ -581,10 +587,10 @@ def pulse(d, c, y):
 
     out = [card(0, y, W, h, "Commit pulse", f"public repos  ·  peak {vmax}/week")]
     out.append(f'<path d="{line}L{x1} {base}L{x0} {base}z" fill="url(#area)" class="fade"/>')
-    out.append(f'<path d="{line}" fill="none" stroke="url(#brand)" stroke-width="2.5" '
+    out.append(f'<path d="{line}" fill="none" stroke="{c["ink"]}" stroke-width="2" '
                f'stroke-linejoin="round" stroke-linecap="round" pathLength="1" class="draw"/>')
     hx, hy = pts[vals.index(max(vals))]
-    out.append(f'<circle cx="{hx:.1f}" cy="{hy:.1f}" r="4" fill="{c["c"]}" class="blink"/>')
+    out.append(f'<circle cx="{hx:.1f}" cy="{hy:.1f}" r="4" fill="{c["ink"]}" class="blink"/>')
     last_x, month = -100, None
     for (px, _), wk in zip(pts, weeks):
         if wk.month != month and px - last_x >= 40 and px < x1 - 20:
@@ -604,15 +610,15 @@ def languages(d, c, y):
     out.append(f'<clipPath id="barclip"><rect x="{x0}" y="{y+44}" width="{width}" height="14" rx="7"/></clipPath>')
     out.append('<g clip-path="url(#barclip)"><g class="grow">')
     cursor = x0
-    for lang, cnt in langs:
+    for i, (lang, cnt) in enumerate(langs):
         w = width * cnt / total
         out.append(f'<rect x="{cursor:.2f}" y="{y+44}" width="{max(w-2, 1):.2f}" height="14" '
-                   f'fill="{LANG_COLOURS.get(lang, FALLBACK_COLOUR)}"/>')
+                   f'fill="{c["ink"]}" fill-opacity="{SHADES[i]}"/>')
         cursor += w
     out.append('</g></g>')
     for i, (lang, cnt) in enumerate(langs):
         x = x0 + i * width / 5
-        out.append(f'<circle cx="{x+5:.1f}" cy="{y+82}" r="5" fill="{LANG_COLOURS.get(lang, FALLBACK_COLOUR)}"/>')
+        out.append(f'<circle cx="{x+5:.1f}" cy="{y+82}" r="5" fill="{c["ink"]}" fill-opacity="{SHADES[i]}"/>')
         out.append(f'<text x="{x+16:.1f}" y="{y+86}" class="body">{esc(lang)}'
                    f'<tspan class="small" dx="7">{100 * cnt / total:.0f}%</tspan></text>')
     return "".join(out), h
@@ -628,12 +634,12 @@ def repositories(d, c, y):
         best = max(r["stars"] for r in top) or 1
         for i, r in enumerate(top):
             ry = y + 56 + i * 36
-            out.append(f'<circle cx="25" cy="{ry-4}" r="5" fill="{LANG_COLOURS.get(r["language"], FALLBACK_COLOUR)}"/>')
-            out.append(text(38, ry, r["name"], "body"))
+            out.append(text(20, ry, f"{i+1:02}", "handle"))
+            out.append(text(46, ry, r["name"], "body"))
             out.append(text(w - 20, ry, f'★ {n(r["stars"])}', "value", "end"))
-            out.append(f'<rect x="38" y="{ry+8}" width="{w-58:.1f}" height="3" rx="1.5" fill="{c["faint"]}"/>')
-            out.append(f'<rect x="38" y="{ry+8}" width="{max(3, (w-58) * r["stars"] / best):.1f}" height="3" '
-                       f'rx="1.5" fill="url(#brand)" class="grow"{delay(0.4 + i * 0.12)}/>')
+            out.append(f'<rect x="46" y="{ry+8}" width="{w-66:.1f}" height="3" rx="1.5" fill="{c["faint"]}"/>')
+            out.append(f'<rect x="46" y="{ry+8}" width="{max(3, (w-66) * r["stars"] / best):.1f}" height="3" '
+                       f'rx="1.5" fill="{c["ink"]}" class="grow"{delay(0.4 + i * 0.12)}/>')
     recent = d["recent_repos"]
     if recent:
         x = w + GAP
@@ -641,9 +647,9 @@ def repositories(d, c, y):
         out.append(f'<path d="M{x+25} {y+52}v{36 * (len(recent) - 1)}" stroke="{c["edge"]}" stroke-width="2"/>')
         for i, r in enumerate(recent):
             ry = y + 56 + i * 36
-            ring = f'<circle cx="{x+25}" cy="{ry-4}" r="5" fill="{LANG_COLOURS.get(r["language"], FALLBACK_COLOUR)}"/>'
+            ring = f'<circle cx="{x+25}" cy="{ry-4}" r="5" fill="{c["ink"]}"/>'
             if i == 0:
-                ring = f'<circle cx="{x+25}" cy="{ry-4}" r="5" fill="none" stroke="{c["b"]}" class="ping"/>' + ring
+                ring = f'<circle cx="{x+25}" cy="{ry-4}" r="5" fill="none" stroke="{c["ink"]}" class="ping"/>' + ring
             out.append(ring)
             out.append(text(x + 42, ry, r["name"], "body"))
             out.append(text(x + w - 20, ry, r["language"] or "", "small", "end"))
@@ -683,7 +689,7 @@ def details(d, c, y):
             if bx + bw > W - 20:
                 bx, by = 20, by + 36
             out.append(f'<rect x="{bx:.1f}" y="{by}" width="{bw:.1f}" height="28" rx="14" '
-                       f'fill="{c["faint"]}" stroke="url(#brand)"/>')
+                       f'fill="{c["faint"]}" stroke="{c["edge"]}"/>')
             out.append(text(bx + bw / 2, by + 18, label, "body", "middle"))
             bx += bw + 10
         h = by + 28 + 20 - y
@@ -700,30 +706,25 @@ def build(d, theme="dark"):
             y += h + GAP
     H = y - GAP + 1
 
-    blobs = "".join(
-        f'<radialGradient id="blob-{k}"><stop offset="0" stop-color="{c[k]}" stop-opacity="{c["glow"]}"/>'
-        f'<stop offset="1" stop-color="{c[k]}" stop-opacity="0"/></radialGradient>' for k in "abc")
     body = "\n".join(parts)
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W+2}" height="{H}" viewBox="-1 0 {W+2} {H}" role="img" aria-label="GitHub metrics for {OWNER}">
 <defs>
-  <linearGradient id="brand" x1="0" y1="0" x2="{W}" y2="0" gradientUnits="userSpaceOnUse">
-    <stop offset="0" stop-color="{c["a"]}"/><stop offset=".5" stop-color="{c["b"]}"/><stop offset="1" stop-color="{c["c"]}"/>
-  </linearGradient>
   <linearGradient id="area" x1="0" y1="0" x2="0" y2="1">
-    <stop offset="0" stop-color="{c["b"]}" stop-opacity="{c["glow"]}"/><stop offset="1" stop-color="{c["b"]}" stop-opacity="0"/>
+    <stop offset="0" stop-color="{c["ink"]}" stop-opacity="{c["glow"]}"/><stop offset="1" stop-color="{c["ink"]}" stop-opacity="0"/>
   </linearGradient>
-  {blobs}
+  <radialGradient id="light"><stop offset="0" stop-color="{c["ink"]}" stop-opacity="{c["glow"]}"/><stop offset="1" stop-color="{c["ink"]}" stop-opacity="0"/></radialGradient>
   <pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="{c["edge"]}"/></pattern>
 </defs>
 <style>
+  {font_faces()}
   text {{ font-family: {SANS}; fill: {c["fg"]}; font-variant-numeric: tabular-nums; }}
   .card {{ fill: {c["card"]}; stroke: {c["edge"]}; }}
-  .name {{ font-size: 34px; font-weight: 800; letter-spacing: -.5px; }}
-  .hero {{ font-size: 62px; font-weight: 800; letter-spacing: -2px; fill: url(#brand); }}
-  .big {{ font-size: 28px; font-weight: 800; letter-spacing: -.5px; }}
+  .name {{ font-family: {DISPLAY}; font-size: 30px; font-weight: 700; letter-spacing: -.5px; }}
+  .hero {{ font-family: {DISPLAY}; font-size: 48px; font-weight: 700; letter-spacing: -1.5px; }}
+  .big {{ font-family: {DISPLAY}; font-size: 23px; font-weight: 600; letter-spacing: -.5px; }}
   .value {{ font-size: 15px; font-weight: 700; }}
   .body {{ font-size: 13.5px; }}
-  .handle {{ font: 600 13px {MONO}; fill: {c["b"]}; }}
+  .handle {{ font: 600 13px {MONO}; fill: {c["muted"]}; }}
   .title {{ font: 600 11px {MONO}; letter-spacing: 1.6px; fill: {c["muted"]}; }}
   .small {{ font-size: 11.5px; font-weight: 400; fill: {c["muted"]}; }}
   .rise {{ animation: rise .7s cubic-bezier(.2,.9,.3,1.2) backwards; }}
@@ -732,7 +733,6 @@ def build(d, theme="dark"):
   .fade {{ animation: fade 1.2s ease-in 1.6s backwards; }}
   .spin {{ transform-box: fill-box; transform-origin: center; animation: spin 12s linear infinite; }}
   .drift {{ animation: drift 14s ease-in-out infinite alternate; }}
-  .d1 {{ animation-delay: -5s; }} .d2 {{ animation-delay: -9s; }}
   .blink {{ animation: blink 1.8s ease-in-out infinite; }}
   .ping {{ transform-box: fill-box; transform-origin: center; animation: ping 1.8s ease-out infinite; }}
   @keyframes rise {{ from {{ opacity: 0; transform: translateY(18px); }} }}
