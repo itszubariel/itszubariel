@@ -131,7 +131,7 @@ def contribution_days():
     them: a list of weeks, each a list of (date, count). None if unreadable.
     """
     q = (f'{{user(login:"{OWNER}"){{contributionsCollection{{contributionCalendar'
-         f'{{weeks{{contributionDays{{date contributionCount}}}}}}}}}}}}}}')
+         f'{{weeks{{contributionDays{{date contributionCount}}}}}}}}}}}}')
     d = gh(["api", "graphql", "-f", f"query={q}"])
     try:
         weeks = d["data"]["user"]["contributionsCollection"]["contributionCalendar"]["weeks"]
@@ -400,8 +400,18 @@ THEMES = {
     },
 }
 
-# Languages are told apart by shade, largest first.
-SHADES = [1, 0.68, 0.46, 0.29, 0.17]
+# The theme is monochrome; colour is kept for things it says something about.
+# github-linguist colours, so languages look as they do everywhere on GitHub.
+LANG_COLOURS = {
+    "Python": "#3572A5", "TypeScript": "#3178c6", "HTML": "#e34c26",
+    "JavaScript": "#f1e05a", "Swift": "#F05138", "Astro": "#ff5a03",
+    "Shell": "#89e051", "CSS": "#663399", "Go": "#00ADD8", "Ruby": "#701516",
+    "Rust": "#dea584", "Java": "#b07219",
+}
+FALLBACK_COLOUR = "#8b949e"
+STAR = "#e3b341"
+ADDED = "#2da44e"
+REMOVED = "#e5534b"
 
 # The site's three typefaces. An SVG shown in a README cannot fetch anything,
 # so they are embedded.
@@ -613,12 +623,12 @@ def languages(d, c, y):
     for i, (lang, cnt) in enumerate(langs):
         w = width * cnt / total
         out.append(f'<rect x="{cursor:.2f}" y="{y+44}" width="{max(w-2, 1):.2f}" height="14" '
-                   f'fill="{c["ink"]}" fill-opacity="{SHADES[i]}"/>')
+                   f'fill="{LANG_COLOURS.get(lang, FALLBACK_COLOUR)}"/>')
         cursor += w
     out.append('</g></g>')
     for i, (lang, cnt) in enumerate(langs):
         x = x0 + i * width / 5
-        out.append(f'<circle cx="{x+5:.1f}" cy="{y+82}" r="5" fill="{c["ink"]}" fill-opacity="{SHADES[i]}"/>')
+        out.append(f'<circle cx="{x+5:.1f}" cy="{y+82}" r="5" fill="{LANG_COLOURS.get(lang, FALLBACK_COLOUR)}"/>')
         out.append(f'<text x="{x+16:.1f}" y="{y+86}" class="body">{esc(lang)}'
                    f'<tspan class="small" dx="7">{100 * cnt / total:.0f}%</tspan></text>')
     return "".join(out), h
@@ -636,10 +646,11 @@ def repositories(d, c, y):
             ry = y + 56 + i * 36
             out.append(text(20, ry, f"{i+1:02}", "handle"))
             out.append(text(46, ry, r["name"], "body"))
-            out.append(text(w - 20, ry, f'★ {n(r["stars"])}', "value", "end"))
+            out.append(f'<text x="{w-20:.1f}" y="{ry}" class="value" text-anchor="end">'
+                       f'<tspan style="fill:{STAR}">★</tspan> {n(r["stars"])}</text>')
             out.append(f'<rect x="46" y="{ry+8}" width="{w-66:.1f}" height="3" rx="1.5" fill="{c["faint"]}"/>')
             out.append(f'<rect x="46" y="{ry+8}" width="{max(3, (w-66) * r["stars"] / best):.1f}" height="3" '
-                       f'rx="1.5" fill="{c["ink"]}" class="grow"{delay(0.4 + i * 0.12)}/>')
+                       f'rx="1.5" fill="{LANG_COLOURS.get(r["language"], FALLBACK_COLOUR)}" class="grow"{delay(0.4 + i * 0.12)}/>')
     recent = d["recent_repos"]
     if recent:
         x = w + GAP
@@ -647,9 +658,9 @@ def repositories(d, c, y):
         out.append(f'<path d="M{x+25} {y+52}v{36 * (len(recent) - 1)}" stroke="{c["edge"]}" stroke-width="2"/>')
         for i, r in enumerate(recent):
             ry = y + 56 + i * 36
-            ring = f'<circle cx="{x+25}" cy="{ry-4}" r="5" fill="{c["ink"]}"/>'
+            ring = f'<circle cx="{x+25}" cy="{ry-4}" r="5" fill="{LANG_COLOURS.get(r["language"], FALLBACK_COLOUR)}"/>'
             if i == 0:
-                ring = f'<circle cx="{x+25}" cy="{ry-4}" r="5" fill="none" stroke="{c["ink"]}" class="ping"/>' + ring
+                ring = f'<circle cx="{x+25}" cy="{ry-4}" r="5" fill="none" stroke="{ADDED}" stroke-width="1.5" class="ping"/>' + ring
             out.append(ring)
             out.append(text(x + 42, ry, r["name"], "body"))
             out.append(text(x + w - 20, ry, r["language"] or "", "small", "end"))
@@ -675,7 +686,12 @@ def details(d, c, y):
         out.append(text(x, sy, value, "value"))
         out.append(text(x, sy + 17, label, "small"))
     bottom = y + 58 + 46 * 2
-    out.append(text(20, bottom, lines, "value"))
+    if d["lines_added"] is not None:
+        out.append(f'<text x="20" y="{bottom}" class="value"><tspan style="fill:{ADDED}">'
+                   f'+{n_compact(d["lines_added"])}</tspan><tspan dx="10" style="fill:{REMOVED}">'
+                   f'-{n_compact(d["lines_removed"])}</tspan></text>')
+    else:
+        out.append(text(20, bottom, lines, "value"))
     out.append(text(20, bottom + 17, f"lines, recent commits (up to {LINES_HISTORY_DAYS} days)", "small"))
     h = 186
 
