@@ -125,6 +125,22 @@ def notable_orgs(limit=6):
     return orgs
 
 
+def contribution_days():
+    """
+    The last year of daily contribution counts, as GitHub's profile graph shows
+    them: a list of weeks, each a list of (date, count). None if unreadable.
+    """
+    q = (f'{{user(login:"{OWNER}"){{contributionsCollection{{contributionCalendar'
+         f'{{weeks{{contributionDays{{date contributionCount}}}}}}}}}}}}}}')
+    d = gh(["api", "graphql", "-f", f"query={q}"])
+    try:
+        weeks = d["data"]["user"]["contributionsCollection"]["contributionCalendar"]["weeks"]
+        return [[(date.fromisoformat(x["date"]), x["contributionCount"])
+                 for x in w["contributionDays"]] for w in weeks] or None
+    except (TypeError, KeyError, ValueError):
+        return None
+
+
 def commit_activity_series(repos, weeks=COMMIT_ACTIVITY_WEEKS, repo_limit=COMMIT_ACTIVITY_REPO_LIMIT):
     """
     Total commits per week across the account's repos, for the last `weeks`
@@ -293,7 +309,8 @@ def collect():
     avatar_b64 = None
     if u.get("avatarUrl"):
         try:
-            with urllib.request.urlopen(u["avatarUrl"], timeout=10) as resp:
+            url = u["avatarUrl"] + ("&" if "?" in u["avatarUrl"] else "?") + "s=160"
+            with urllib.request.urlopen(url, timeout=10) as resp:
                 avatar_b64 = base64.b64encode(resp.read()).decode("ascii")
         except Exception:
             avatar_b64 = None
@@ -333,6 +350,7 @@ def collect():
         "top_repos": top_repos,
         "recent_repos": recent_repos,
         "commit_activity": commit_activity,
+        "calendar": contribution_days(),
         "lines_added": added,
         "lines_removed": removed,
     }
@@ -368,12 +386,19 @@ def esc(s):
     return (str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
 
 
-# Primer tokens, read off a live GitHub page rather than guessed. Section
-# headings on GitHub are 16px semibold in the default foreground colour, in
-# sentence case: not uppercase, not accent-coloured, not letter-spaced.
 THEMES = {
-    "light": {"fg": "#1f2328", "muted": "#59636e", "border": "#d1d9e0", "chip": "#f6f8fa"},
-    "dark":  {"fg": "#f0f6fc", "muted": "#9198a1", "border": "#3d444d", "chip": "#21262d"},
+    "light": {
+        "bg": "#fbfbfe", "card": "#ffffff", "edge": "#dcdce8", "fg": "#16162a",
+        "muted": "#62627c", "faint": "#ececf4", "glow": 0.16,
+        "a": "#6d28d9", "b": "#0891b2", "c": "#db2777",
+        "levels": ["#e6e6f0", "#c4b5fd", "#8b5cf6", "#6d28d9", "#db2777"],
+    },
+    "dark": {
+        "bg": "#090b14", "card": "#10131f", "edge": "#252a3d", "fg": "#f4f5ff",
+        "muted": "#8b90ab", "faint": "#1a1e2e", "glow": 0.28,
+        "a": "#a78bfa", "b": "#22d3ee", "c": "#f472b6",
+        "levels": ["#1b2033", "#3b2f73", "#6d4fd6", "#22b8d6", "#7df9ff"],
+    },
 }
 
 # github-linguist colours, so the bar matches every other language bar on the site.
@@ -384,224 +409,341 @@ LANG_COLOURS = {
     "Rust": "#dea584", "Java": "#b07219",
 }
 FALLBACK_COLOUR = "#8b949e"
-ACCENT = "#3fb950"
 
-FONT = ('"Mona Sans VF", -apple-system, "system-ui", "Segoe UI", '
-        '"Noto Sans", Helvetica, Arial, sans-serif')
+SANS = '"Mona Sans VF", -apple-system, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif'
+MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace'
+
+W = 840
+GAP = 14
+
+
+def text(x, y, s, cls, anchor=None, extra=""):
+    a = f' text-anchor="{anchor}"' if anchor else ""
+    return f'<text x="{x:.1f}" y="{y:.1f}" class="{cls}"{a}{extra}>{esc(s)}</text>'
+
+
+def card(x, y, w, h, title=None, note=None):
+    out = f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h}" rx="14" class="card"/>'
+    if title:
+        out += text(x + 20, y + 28, title.upper(), "title")
+    if note:
+        out += text(x + w - 20, y + 28, note, "small", "end")
+    return out
+
+
+def delay(seconds):
+    return f' style="animation-delay:{seconds:.2f}s"'
+
+
+def wrap(s, width):
+    lines = [""]
+    for word in s.split():
+        if lines[-1] and len(lines[-1]) + 1 + len(word) > width:
+            lines.append(word)
+        else:
+            lines[-1] = f"{lines[-1]} {word}".strip()
+    return lines
+
+
+def hero(d, c, y):
+    h = 200
+    out = [card(0, y, W, h)]
+    out.append(f'<clipPath id="heroclip"><rect x="0" y="{y}" width="{W}" height="{h}" rx="14"/></clipPath>')
+    out.append(f'<g clip-path="url(#heroclip)"><rect x="0" y="{y}" width="{W}" height="{h}" fill="url(#dots)"/>')
+    for i, (cx, cy, r, col) in enumerate([(120, 10, 210, "a"), (520, 210, 230, "b"), (800, 20, 190, "c")]):
+        out.append(f'<circle cx="{cx}" cy="{y+cy}" r="{r}" fill="url(#blob-{col})" class="drift d{i}"/>')
+    out.append('</g>')
+
+    cx, cy = 84, y + 100
+    out.append(f'<circle cx="{cx}" cy="{cy}" r="58" fill="none" stroke="url(#brand)" '
+               f'stroke-width="3" stroke-linecap="round" stroke-dasharray="120 40 60 30 80 34" class="spin"/>')
+    out.append(f'<circle cx="{cx}" cy="{cy}" r="50" fill="{c["faint"]}"/>')
+    if d["avatar_b64"]:
+        mime = "jpeg" if d["avatar_b64"].startswith("/9j/") else "png"
+        out.append(f'<clipPath id="avatarclip"><circle cx="{cx}" cy="{cy}" r="50"/></clipPath>')
+        out.append(f'<image x="{cx-50}" y="{cy-50}" width="100" height="100" '
+                   f'href="data:image/{mime};base64,{d["avatar_b64"]}" clip-path="url(#avatarclip)"/>')
+
+    out.append(text(166, y + 62, d["name"], "name"))
+    out.append(text(168, y + 86, f"@{OWNER}", "handle"))
+    for i, line in enumerate(wrap(d["bio"] or "", 52)[:3]):
+        out.append(text(168, y + 114 + i * 19, line, "body"))
+    joined = f'{n_years(d["years"])} years on GitHub'
+    out.append(text(168, y + 178, f'{joined}  ·  {n(d["followers"])} followers  ·  '
+                                  f'{n(d["following"])} following', "small"))
+
+    out.append(text(W - 32, y + 104, n(d["commits"]), "hero", "end"))
+    out.append(text(W - 32, y + 128, "CONTRIBUTIONS", "title", "end"))
+    out.append(text(W - 32, y + 145, "all time", "small", "end"))
+    return "".join(out), h
+
+
+def tiles(d, c, y):
+    h = 92
+    items = [
+        ("Stars earned", n(d["stars"]), f'{n(d["forks"])} forks'),
+        ("PRs merged", n(d["prs_merged"]), f'of {n(d["prs"])} opened'),
+        ("Repositories", n(d["repos"]), f'{n(d["repos_public"]) if d["repos"] else "–"} public'),
+        ("Releases", n(d["releases"]), f'{n(d["packages"])} packages'),
+    ]
+    w = (W - GAP * (len(items) - 1)) / len(items)
+    out = []
+    for i, (label, value, sub) in enumerate(items):
+        x = i * (w + GAP)
+        out.append(f'<g class="rise"{delay(0.1 + i * 0.1)}>' + card(x, y, w, h))
+        out.append(f'<rect x="{x+20:.1f}" y="{y}" width="36" height="3" rx="1.5" fill="url(#brand)"/>')
+        out.append(text(x + 20, y + 28, label.upper(), "title"))
+        out.append(text(x + 20, y + 62, value, "big"))
+        out.append(text(x + 20, y + 79, sub, "small"))
+        out.append('</g>')
+    return "".join(out), h
+
+
+def streaks(days):
+    """Longest and current run of days with at least one contribution."""
+    longest = run = 0
+    for _, v in days:
+        run = run + 1 if v else 0
+        longest = max(longest, run)
+    # A quiet today does not end a streak until the day is over.
+    tail = days[:-1] if days and not days[-1][1] else days
+    current = 0
+    for _, v in reversed(tail):
+        if not v:
+            break
+        current += 1
+    return longest, current
+
+
+def shade(hex_colour, factor):
+    rgb = (int(hex_colour[i:i + 2], 16) for i in (1, 3, 5))
+    return "#" + "".join(f"{int(v * factor):02x}" for v in rgb)
+
+
+def skyline(d, c, y):
+    """The last year of contributions as an isometric city, one tower per day."""
+    weeks = d["calendar"]
+    if not weeks:
+        return "", 0
+    h = 474
+    days = [day for w in weeks for day in w]
+    values = [v for _, v in days]
+    peak_day, vmax = max(days, key=lambda x: x[1])
+    longest, current = streaks(days)
+
+    dx, dy = 13.0, 6.2
+    top_room = 96
+    ox = (W - (len(weeks) + 7) * dx) / 2 + 7 * dx
+    oy = y + top_room
+
+    out = [card(0, y, W, h, "Contribution skyline", "last 12 months")]
+    for i, week in enumerate(weeks):
+        out.append(f'<g class="rise"{delay(0.3 + i * 0.025)}>')
+        for day, v in week:
+            j = (day.weekday() + 1) % 7  # Sunday first, as on the profile graph
+            px, py = ox + (i - j) * dx, oy + (i + j) * dy
+            # Square root, so one huge day does not flatten every other one.
+            z = 2 + (70 * (v / vmax) ** 0.5 if v else 0)
+            level = 0 if not v else min(4, 1 + int(3.999 * (v / vmax) ** 0.5))
+            col = c["levels"][level]
+            a, b = dx * 0.88, dy * 0.88
+            t = py - z
+            out.append(
+                f'<path d="M{px-a:.1f} {t:.1f}l{a:.1f} {b:.1f}v{z:.1f}l{-a:.1f} {-b:.1f}z" fill="{shade(col, 0.72)}"/>'
+                f'<path d="M{px:.1f} {t+b:.1f}l{a:.1f} {-b:.1f}v{z:.1f}l{-a:.1f} {b:.1f}z" fill="{shade(col, 0.55)}"/>'
+                f'<path d="M{px:.1f} {t-b:.1f}l{a:.1f} {b:.1f}l{-a:.1f} {b:.1f}l{-a:.1f} {-b:.1f}z" fill="{col}"/>')
+        out.append('</g>')
+
+    # The city runs corner to corner, leaving two empty triangles for figures.
+    def figure(x, fy, value, label, anchor):
+        out.append(text(x, fy, value, "big", anchor))
+        out.append(text(x, fy + 17, label, "small", anchor))
+
+    figure(W - 24, y + 76, n(sum(values)), "contributions this year", "end")
+    figure(W - 24, y + 132, n(vmax), f'best day, {peak_day.strftime("%d %b")}', "end")
+    figure(24, y + h - 88, f"{longest} days", "longest streak this year", None)
+    figure(24, y + h - 36, f"{current} days", "current streak", None)
+    return "".join(out), h
+
+
+def pulse(d, c, y):
+    """Weekly commits across public repositories, as a line that draws itself."""
+    a = d["commit_activity"]
+    if not a or len(a["commits"]) < 2:
+        return "", 0
+    h = 170
+    vals, weeks = a["commits"], a["weeks"]
+    vmax = max(vals) or 1
+    x0, x1, top, base = 20, W - 20, y + 48, y + 136
+    step = (x1 - x0) / (len(vals) - 1)
+    pts = [(x0 + i * step, base - (base - top) * v / vmax) for i, v in enumerate(vals)]
+    line = "M" + "L".join(f"{px:.1f} {py:.1f}" for px, py in pts)
+
+    out = [card(0, y, W, h, "Commit pulse", f"public repos  ·  peak {vmax}/week")]
+    out.append(f'<path d="{line}L{x1} {base}L{x0} {base}z" fill="url(#area)" class="fade"/>')
+    out.append(f'<path d="{line}" fill="none" stroke="url(#brand)" stroke-width="2.5" '
+               f'stroke-linejoin="round" stroke-linecap="round" pathLength="1" class="draw"/>')
+    hx, hy = pts[vals.index(max(vals))]
+    out.append(f'<circle cx="{hx:.1f}" cy="{hy:.1f}" r="4" fill="{c["c"]}" class="blink"/>')
+    last_x, month = -100, None
+    for (px, _), wk in zip(pts, weeks):
+        if wk.month != month and px - last_x >= 40 and px < x1 - 20:
+            out.append(text(px, y + 156, wk.strftime("%b"), "small"))
+            last_x, month = px, wk.month
+    return "".join(out), h
+
+
+def languages(d, c, y):
+    langs = d["languages"]
+    if not langs:
+        return "", 0
+    h = 108
+    total = sum(cnt for _, cnt in langs)
+    x0, width = 20, W - 40
+    out = [card(0, y, W, h, "Top languages", "by repository")]
+    out.append(f'<clipPath id="barclip"><rect x="{x0}" y="{y+44}" width="{width}" height="14" rx="7"/></clipPath>')
+    out.append('<g clip-path="url(#barclip)"><g class="grow">')
+    cursor = x0
+    for lang, cnt in langs:
+        w = width * cnt / total
+        out.append(f'<rect x="{cursor:.2f}" y="{y+44}" width="{max(w-2, 1):.2f}" height="14" '
+                   f'fill="{LANG_COLOURS.get(lang, FALLBACK_COLOUR)}"/>')
+        cursor += w
+    out.append('</g></g>')
+    for i, (lang, cnt) in enumerate(langs):
+        x = x0 + i * width / 5
+        out.append(f'<circle cx="{x+5:.1f}" cy="{y+82}" r="5" fill="{LANG_COLOURS.get(lang, FALLBACK_COLOUR)}"/>')
+        out.append(f'<text x="{x+16:.1f}" y="{y+86}" class="body">{esc(lang)}'
+                   f'<tspan class="small" dx="7">{100 * cnt / total:.0f}%</tspan></text>')
+    return "".join(out), h
+
+
+def repositories(d, c, y):
+    h = 232
+    w = (W - GAP) / 2
+    out = []
+    top = d["top_repos"]
+    if top:
+        out.append(card(0, y, w, h, "Most starred"))
+        best = max(r["stars"] for r in top) or 1
+        for i, r in enumerate(top):
+            ry = y + 56 + i * 36
+            out.append(f'<circle cx="25" cy="{ry-4}" r="5" fill="{LANG_COLOURS.get(r["language"], FALLBACK_COLOUR)}"/>')
+            out.append(text(38, ry, r["name"], "body"))
+            out.append(text(w - 20, ry, f'★ {n(r["stars"])}', "value", "end"))
+            out.append(f'<rect x="38" y="{ry+8}" width="{w-58:.1f}" height="3" rx="1.5" fill="{c["faint"]}"/>')
+            out.append(f'<rect x="38" y="{ry+8}" width="{max(3, (w-58) * r["stars"] / best):.1f}" height="3" '
+                       f'rx="1.5" fill="url(#brand)" class="grow"{delay(0.4 + i * 0.12)}/>')
+    recent = d["recent_repos"]
+    if recent:
+        x = w + GAP
+        out.append(card(x, y, w, h, "Recently shipped to"))
+        out.append(f'<path d="M{x+25} {y+52}v{36 * (len(recent) - 1)}" stroke="{c["edge"]}" stroke-width="2"/>')
+        for i, r in enumerate(recent):
+            ry = y + 56 + i * 36
+            ring = f'<circle cx="{x+25}" cy="{ry-4}" r="5" fill="{LANG_COLOURS.get(r["language"], FALLBACK_COLOUR)}"/>'
+            if i == 0:
+                ring = f'<circle cx="{x+25}" cy="{ry-4}" r="5" fill="none" stroke="{c["b"]}" class="ping"/>' + ring
+            out.append(ring)
+            out.append(text(x + 42, ry, r["name"], "body"))
+            out.append(text(x + w - 20, ry, r["language"] or "", "small", "end"))
+    return "".join(out), h if (top or recent) else 0
+
+
+def details(d, c, y):
+    """Every remaining figure, plus the organizations contributed to."""
+    lines = "–"
+    if d["lines_added"] is not None:
+        lines = f'+{n_compact(d["lines_added"])} / -{n_compact(d["lines_removed"])}'
+    stats = [
+        ("PRs reviewed", n(d["reviews"])), ("Issues opened", n(d["issues"])),
+        ("Starred", n(d["starred"])), ("Watching", n(d["watching"])),
+        ("Organizations", n(d["orgs"])), ("Sponsoring", n(d["sponsoring"])),
+        ("Licensed repos", n(d["licensed"])), ("Storage", f'{n(d["disk"])} MB'),
+    ]
+    cols, col_w = 4, (W - 40) / 4
+    out = []
+    for i, (label, value) in enumerate(stats):
+        x = 20 + (i % cols) * col_w
+        sy = y + 58 + (i // cols) * 46
+        out.append(text(x, sy, value, "value"))
+        out.append(text(x, sy + 17, label, "small"))
+    bottom = y + 58 + 46 * 2
+    out.append(text(20, bottom, lines, "value"))
+    out.append(text(20, bottom + 17, f"lines, recent commits (up to {LINES_HISTORY_DAYS} days)", "small"))
+    h = 186
+
+    if d["notable"]:
+        bx, by = 20, y + h + 6
+        out.append(text(bx, by, "CONTRIBUTED TO", "title"))
+        by += 14
+        for org in d["notable"]:
+            label = f"@{org}"
+            bw = 24 + len(label) * 7.6
+            if bx + bw > W - 20:
+                bx, by = 20, by + 36
+            out.append(f'<rect x="{bx:.1f}" y="{by}" width="{bw:.1f}" height="28" rx="14" '
+                       f'fill="{c["faint"]}" stroke="url(#brand)"/>')
+            out.append(text(bx + bw / 2, by + 18, label, "body", "middle"))
+            bx += bw + 10
+        h = by + 28 + 20 - y
+    return card(0, y, W, h, "More numbers") + "".join(out), h
 
 
 def build(d, theme="dark"):
     c = THEMES[theme]
-    W = 792
+    parts, y = [], 1
+    for section in (hero, tiles, skyline, pulse, languages, repositories, details):
+        svg, h = section(d, c, y)
+        if h:
+            parts.append(svg)
+            y += h + GAP
+    H = y - GAP + 1
 
-    parts = []
-    y = 0
-
-    # ---- Header: avatar, name, bio, joined date, follower count ----------
-    header_h = 100
-    if d["avatar_b64"]:
-        parts.append(f'<clipPath id="avatarclip"><circle cx="32" cy="{y+32}" r="32"/></clipPath>')
-        parts.append(f'<image x="0" y="{y}" width="64" height="64" '
-                     f'href="data:image/png;base64,{d["avatar_b64"]}" clip-path="url(#avatarclip)"/>')
-    tx = 80
-    parts.append(f'<text x="{tx}" y="{y+26}" class="name">{esc(d["name"])}</text>')
-    joined_line = f'Joined GitHub {n_years(d["years"])} years ago' if d["years"] is not None else "Joined GitHub"
-    parts.append(f'<text x="{tx}" y="{y+48}" class="k">{esc(joined_line)}</text>')
-    parts.append(f'<text x="{tx}" y="{y+68}" class="k">Followed by {n(d["followers"])} users</text>')
-    if d["bio"]:
-        words = d["bio"].split()
-        lines = []
-        current_line = []
-        for word in words:
-            # Approx 7px per char
-            if sum(len(w) for w in current_line) + len(current_line) + len(word) > 85:
-                lines.append(" ".join(current_line))
-                current_line = [word]
-            else:
-                current_line.append(word)
-        lines.append(" ".join(current_line))
-        
-        for i, line in enumerate(lines[:3]): # Max 3 lines
-            parts.append(f'<text x="0" y="{y+96 + i*20}" class="k">{esc(line)}</text>')
-        header_h += len(lines[:3]) * 20
-    y += header_h + 16
-
-    # ---- Activity / Repositories / Reach, three columns -------------------
-    rows_left = [
-        ("Contributions", n(d["commits"])),
-        ("Pull requests opened", n(d["prs"])),
-        ("Merged", n(d["prs_merged"])),
-        ("Pull requests reviewed", n(d["reviews"])),
-        ("Issues opened", n(d["issues"])),
-    ]
-    rows_right = [
-        ("Repositories", f'{n(d["repos"])}' + (f'  ({d["repos_public"]} public)' if d["repos"] else "")),
-        ("Releases", n(d["releases"])),
-        ("Packages", n(d["packages"])),
-        ("Licensed", f'{n(d["licensed"])} of {n(d["repos"])}'),
-        ("Storage", f'{n(d["disk"])} MB'),
-    ]
-    rows_third = [
-        ("Stars received", n(d["stars"])),
-        ("Forks", n(d["forks"])),
-        ("Followers", n(d["followers"])),
-        ("Following", n(d["following"])),
-        ("Organizations", n(d["orgs"])),
-    ]
-
-    def column(rows, x, y0, label):
-        # Rows always sit 32px below y0, whether the heading is drawn here
-        # (label given) or was already drawn externally at y0 by the caller
-        # (label ""). Making that offset unconditional keeps both cases using
-        # the same y0, instead of the row-start silently depending on which
-        # path drew the heading.
-        out = [f'<text x="{x}" y="{y0}" class="h">{esc(label)}</text>'] if label else []
-        yy = y0 + 32
-        for k, v in rows:
-            out.append(f'<text x="{x}" y="{yy}" class="k">{esc(k)}</text>')
-            out.append(f'<text x="{x + 220}" y="{yy}" class="v" text-anchor="end">{esc(v)}</text>')
-            yy += 27
-        return "\n".join(out)
-
-    parts.append(column(rows_left, 0, y, "Activity"))
-    parts.append(column(rows_right, 280, y, "Repositories"))
-    parts.append(column(rows_third, 560, y, "Reach"))
-    y += 32 + 27 * 5 + 24
-
-    # ---- Languages ----------------------------------------------------------
-    parts.append(f'<text x="0" y="{y}" class="h">Languages</text>')
-    bar_y = y + 16
-    total_lang = sum(cnt for _, cnt in d["languages"]) or 1
-    seg, cursor, legend = [], 0.0, []
-    for lang, count in d["languages"]:
-        colour = LANG_COLOURS.get(lang, FALLBACK_COLOUR)
-        w = W * count / total_lang
-        seg.append(f'<rect x="{cursor:.2f}" y="{bar_y}" width="{w:.2f}" height="8" fill="{colour}"/>')
-        cursor += w
-        legend.append((lang, colour))
-    parts.append(f'<clipPath id="barclip"><rect x="0" y="{bar_y}" width="{W}" height="8" rx="4"/></clipPath>')
-    parts.append(f'<g clip-path="url(#barclip)">{chr(10).join(seg)}</g>')
-    leg_parts, lx = [], 0
-    ly = bar_y + 30
-    for lang, colour in legend:
-        leg_parts.append(f'<circle cx="{lx + 4}" cy="{ly}" r="4" fill="{colour}"/>')
-        leg_parts.append(f'<text x="{lx + 14}" y="{ly+4}" class="lg">{esc(lang)}</text>')
-        lx += 26 + len(lang) * 6.9
-    parts.append("\n".join(leg_parts))
-    y = ly + 36
-
-    # ---- Community stats + Top repositories + Recent repos -------------------
-    parts.append(f'<text x="0" y="{y}" class="h">Community stats</text>')
-    community_rows = [
-        ("Member of", f'{n(d["orgs"])} organizations'),
-        ("Following", f'{n(d["following"])} users'),
-        ("Sponsoring", f'{n(d["sponsoring"])} accounts'),
-        ("Starred", f'{n(d["starred"])} repositories'),
-        ("Watching", f'{n(d["watching"])} repositories'),
-    ]
-    parts.append(column(community_rows, 0, y, ""))
-
-    if d["top_repos"]:
-        parts.append(f'<text x="280" y="{y}" class="h">Top repositories</text>')
-        ry = y + 32
-        for r in d["top_repos"]:
-            colour = LANG_COLOURS.get(r["language"], FALLBACK_COLOUR)
-            parts.append(f'<circle cx="284" cy="{ry-4}" r="4" fill="{colour}"/>')
-            parts.append(f'<text x="294" y="{ry}" class="k">{esc(r["name"])}</text>')
-            parts.append(f'<text x="{280+215}" y="{ry}" class="v" text-anchor="end">'
-                         f'\u2605 {n(r["stars"])}</text>')
-            ry += 27
-
-    if d["recent_repos"]:
-        parts.append(f'<text x="560" y="{y}" class="h">Recently active</text>')
-        ry = y + 32
-        for r in d["recent_repos"]:
-            colour = LANG_COLOURS.get(r["language"], FALLBACK_COLOUR)
-            parts.append(f'<circle cx="564" cy="{ry-4}" r="4" fill="{colour}"/>')
-            parts.append(f'<text x="574" y="{ry}" class="k">{esc(r["name"])}</text>')
-            ry += 27
-
-    y += 32 + 27 * max(5, len(d["top_repos"]), len(d["recent_repos"])) + 24
-
-    # ---- Notable contributions (org badges) ---------------------------------
-    if d["notable"]:
-        parts.append(f'<text x="0" y="{y}" class="h">Notable contributions</text>')
-        by = y + 20
-        bx = 0
-        for org in d["notable"]:
-            label = f"@{org}"
-            bw = 16 + len(label) * 7.2
-            parts.append(f'<rect x="{bx}" y="{by}" width="{bw:.1f}" height="26" rx="13" '
-                         f'fill="{c["chip"]}" stroke="{c["border"]}"/>')
-            parts.append(f'<text x="{bx + bw/2:.1f}" y="{by+17}" class="k" text-anchor="middle">{esc(label)}</text>')
-            bx += bw + 10
-        y += 26 + 60  # Decreased gap here
-
-    # ---- Weekly commit activity, last 12 months ------------------------------
-    activity = d["commit_activity"]
-    if activity:
-        parts.append(f'<text x="0" y="{y}" class="h">Weekly commit activity</text>')
-        chart_y = y + 20
-        chart_h = 70
-        weeks_list = activity["weeks"]
-        commits = activity["commits"]
-        n_weeks = len(weeks_list)
-        col_w = W / n_weeks
-        vmax = max(commits) or 1
-
-        bars = []
-        for i, v in enumerate(commits):
-            bar_h = 0 if v == 0 else max(2, chart_h * v / vmax)
-            bx = i * col_w
-            by = chart_y + (chart_h - bar_h)
-            bars.append(f'<rect x="{bx + col_w*0.15:.1f}" y="{by:.1f}" '
-                       f'width="{col_w*0.7:.2f}" height="{bar_h:.1f}" fill="{ACCENT}"/>')
-        parts.append("\n".join(bars))
-
-        # Month labels along the bottom, printed once per calendar month
-        # rather than once per week — 52 week-labels would collide into an
-        # unreadable smear at this width. A minimum pixel gap is enforced too:
-        # the very first week can land only a day or two into a new month,
-        # which would otherwise print that month's label directly on top of
-        # the previous one.
-        label_y = chart_y + chart_h + 16
-        seen_months = set()
-        last_label_x = float("-inf")
-        min_gap = 30
-        for i, wk in enumerate(weeks_list):
-            key = (wk.year, wk.month)
-            if key in seen_months:
-                continue
-            bx = i * col_w
-            if bx - last_label_x < min_gap:
-                continue
-            seen_months.add(key)
-            last_label_x = bx
-            parts.append(f'<text x="{bx:.1f}" y="{label_y}" class="lg">{wk.strftime("%b")}</text>')
-
-        parts.append(f'<text x="{W}" y="{chart_y}" class="lg" text-anchor="end">'
-                     f'peak {vmax}/wk</text>')
-        y = label_y + 24
-    # Chart omitted entirely if every repo's stats came back empty (still
-    # computing, or none readable), rather than rendering an empty axis.
-
-    # ---- Lines changed (footer stat) ------------------------------------------
-    if d["lines_added"] is not None:
-        parts.append(f'<text x="0" y="{y}" class="lg">'
-                     f'{n_compact(d["lines_added"])} added, {n_compact(d["lines_removed"])} removed '
-                     f'(recent activity, last {LINES_HISTORY_DAYS} days)</text>')
-        y += 20
-
-    H = y + 8
+    blobs = "".join(
+        f'<radialGradient id="blob-{k}"><stop offset="0" stop-color="{c[k]}" stop-opacity="{c["glow"]}"/>'
+        f'<stop offset="1" stop-color="{c[k]}" stop-opacity="0"/></radialGradient>' for k in "abc")
     body = "\n".join(parts)
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="GitHub metrics for {OWNER}">
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W+2}" height="{H}" viewBox="-1 0 {W+2} {H}" role="img" aria-label="GitHub metrics for {OWNER}">
+<defs>
+  <linearGradient id="brand" x1="0" y1="0" x2="{W}" y2="0" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="{c["a"]}"/><stop offset=".5" stop-color="{c["b"]}"/><stop offset="1" stop-color="{c["c"]}"/>
+  </linearGradient>
+  <linearGradient id="area" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="{c["b"]}" stop-opacity="{c["glow"]}"/><stop offset="1" stop-color="{c["b"]}" stop-opacity="0"/>
+  </linearGradient>
+  {blobs}
+  <pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="{c["edge"]}"/></pattern>
+</defs>
 <style>
-  .name {{ fill: {c["fg"]}; font: 600 20px {FONT}; }}
-  .h {{ fill: {c["fg"]}; font: 600 16px {FONT}; }}
-  .k {{ fill: {c["muted"]}; font: 400 14px {FONT}; }}
-  .v {{ fill: {c["fg"]}; font: 600 14px {FONT}; font-variant-numeric: tabular-nums; }}
-  .lg {{ fill: {c["muted"]}; font: 400 12px {FONT}; }}
-  .rule {{ stroke: {c["border"]}; stroke-width: 1; }}
+  text {{ font-family: {SANS}; fill: {c["fg"]}; font-variant-numeric: tabular-nums; }}
+  .card {{ fill: {c["card"]}; stroke: {c["edge"]}; }}
+  .name {{ font-size: 34px; font-weight: 800; letter-spacing: -.5px; }}
+  .hero {{ font-size: 62px; font-weight: 800; letter-spacing: -2px; fill: url(#brand); }}
+  .big {{ font-size: 28px; font-weight: 800; letter-spacing: -.5px; }}
+  .value {{ font-size: 15px; font-weight: 700; }}
+  .body {{ font-size: 13.5px; }}
+  .handle {{ font: 600 13px {MONO}; fill: {c["b"]}; }}
+  .title {{ font: 600 11px {MONO}; letter-spacing: 1.6px; fill: {c["muted"]}; }}
+  .small {{ font-size: 11.5px; font-weight: 400; fill: {c["muted"]}; }}
+  .rise {{ animation: rise .7s cubic-bezier(.2,.9,.3,1.2) backwards; }}
+  .grow {{ transform-box: fill-box; transform-origin: left; animation: grow 1.2s ease-out .3s backwards; }}
+  .draw {{ stroke-dasharray: 1; animation: draw 2.4s ease-out .4s backwards; }}
+  .fade {{ animation: fade 1.2s ease-in 1.6s backwards; }}
+  .spin {{ transform-box: fill-box; transform-origin: center; animation: spin 12s linear infinite; }}
+  .drift {{ animation: drift 14s ease-in-out infinite alternate; }}
+  .d1 {{ animation-delay: -5s; }} .d2 {{ animation-delay: -9s; }}
+  .blink {{ animation: blink 1.8s ease-in-out infinite; }}
+  .ping {{ transform-box: fill-box; transform-origin: center; animation: ping 1.8s ease-out infinite; }}
+  @keyframes rise {{ from {{ opacity: 0; transform: translateY(18px); }} }}
+  @keyframes grow {{ from {{ transform: scaleX(0); }} }}
+  @keyframes draw {{ from {{ stroke-dashoffset: 1; }} }}
+  @keyframes fade {{ from {{ opacity: 0; }} }}
+  @keyframes spin {{ to {{ transform: rotate(360deg); }} }}
+  @keyframes drift {{ to {{ transform: translate(60px, 24px); }} }}
+  @keyframes blink {{ 50% {{ opacity: .25; }} }}
+  @keyframes ping {{ to {{ transform: scale(2.8); opacity: 0; }} }}
+  @media (prefers-reduced-motion: reduce) {{ * {{ animation: none !important; }} }}
 </style>
 {body}
 </svg>
