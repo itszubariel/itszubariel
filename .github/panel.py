@@ -1,24 +1,4 @@
 #!/usr/bin/env python3
-"""
-Generates the profile metrics panel as an SVG.
-
-Replaces a third-party widget that called the GitHub API unauthenticated, ran
-out of its sixty requests an hour partway through a profile with many
-repositories, and rendered every unfetched value as a zero.
-
-Two rules follow from that:
-
-Every figure is read through an authenticated client, because the counts that
-matter here include private repositories. An unauthenticated client cannot see
-them and so would report them as nothing.
-
-A figure that cannot be read is drawn as a dash, never as a zero. A zero is a
-measurement and has to be earned.
-
-Usage:
-    panel.py            write metrics-light.svg / metrics-dark.svg next to this script
-    panel.py OUT_DIR    write there instead
-"""
 
 import base64
 import json
@@ -33,11 +13,11 @@ from pathlib import Path
 
 OWNER = "itszubariel"
 
-COMMIT_ACTIVITY_WEEKS = 52       # a full year, matching GitHub's own commit graph
-COMMIT_ACTIVITY_REPO_LIMIT = 40  # bounds the one-call-per-repo cost on large accounts
-LINES_REPO_LIMIT = 4            # matches plugin_lines_repositories_limit: 4
-LINES_COMMIT_CAP = 150          # per repo, to bound API calls (one call per commit)
-LINES_HISTORY_DAYS = 365        # matches plugin_lines_history_limit: 1 (year)
+COMMIT_ACTIVITY_WEEKS = 52
+COMMIT_ACTIVITY_REPO_LIMIT = 40
+LINES_REPO_LIMIT = 4
+LINES_COMMIT_CAP = 150
+LINES_HISTORY_DAYS = 365
 TOP_REPOS_LIMIT = 5
 
 
@@ -58,18 +38,6 @@ def search_count(q):
 
 
 def contributions_all_time():
-    """
-    Total contributions across every year, or None.
-
-    Reads contributionCalendar.totalContributions, which is the figure GitHub
-    itself puts on the profile graph. The obvious alternative,
-    totalCommitContributions plus restrictedContributionsCount, is not stable:
-    the split between them depends on what the querying token can see.
-
-    contributionsCollection covers one year at a time and defaults to the last,
-    so every year is summed. Any year failing to answer dashes the whole figure
-    rather than reporting a partial sum as a total.
-    """
     total = 0
     for year in range(2021, date.today().year + 1):
         q = (f'{{user(login:"{OWNER}"){{contributionsCollection('
@@ -84,13 +52,6 @@ def contributions_all_time():
 
 
 def profile_extra():
-    """
-    Header and community fields in one query: avatar, bio, joined date, and
-    the counts that make up the community section. sponsorshipsAsSponsor is
-    kept in the same query but read defensively below — a token without
-    sponsors access can fail that one field without failing the rest, since
-    GraphQL still returns partial data alongside a top-level errors array.
-    """
     q = (f'{{user(login:"{OWNER}"){{name bio avatarUrl createdAt '
          f'followers{{totalCount}} following{{totalCount}} organizations{{totalCount}} '
          f'starredRepositories{{totalCount}} watching{{totalCount}} '
@@ -100,12 +61,6 @@ def profile_extra():
 
 
 def notable_orgs(limit=6):
-    """
-    Organizations whose repositories this account has committed to, excluding
-    the account's own repositories. Deduplicated and capped, since a long
-    contribution history can otherwise return the same handful of orgs many
-    times over.
-    """
     q = (f'{{user(login:"{OWNER}"){{repositoriesContributedTo(first:50, '
          f'contributionTypes:[COMMIT], includeUserRepositories:false)'
          f'{{nodes{{owner{{login __typename}}}}}}}}}}')
@@ -126,10 +81,6 @@ def notable_orgs(limit=6):
 
 
 def contribution_days():
-    """
-    The last year of daily contribution counts, as GitHub's profile graph shows
-    them: a list of weeks, each a list of (date, count). None if unreadable.
-    """
     q = (f'{{user(login:"{OWNER}"){{contributionsCollection{{contributionCalendar'
          f'{{weeks{{contributionDays{{date contributionCount}}}}}}}}}}}}')
     d = gh(["api", "graphql", "-f", f"query={q}"])
@@ -142,23 +93,6 @@ def contribution_days():
 
 
 def commit_activity_series(repos, weeks=COMMIT_ACTIVITY_WEEKS, repo_limit=COMMIT_ACTIVITY_REPO_LIMIT):
-    """
-    Total commits per week across the account's repos, for the last `weeks`
-    weeks — GitHub's own commit-activity graph, aggregated across every repo
-    instead of shown one at a time.
-
-    Uses GET /repos/{owner}/{repo}/stats/commit_activity, which GitHub
-    precomputes and caches server-side, so this is one cheap call per repo
-    rather than walking commit history. The one quirk: on a repo whose stats
-    haven't been computed yet, that endpoint returns 202 with an empty body
-    while GitHub builds them in the background. That's retried a couple of
-    times with a short wait; a repo still empty after that is just skipped
-    for this run rather than blocking everything else.
-
-    repo_limit bounds the call count on accounts with very many repos — only
-    the largest (by disk usage, as a proxy for "most likely to be active")
-    are read, matching the same bound already used for lines_changed.
-    """
     candidates = sorted(
         (r for r in repos if not r["isPrivate"]),
         key=lambda r: r.get("diskUsage") or 0, reverse=True
@@ -191,27 +125,16 @@ def commit_activity_series(repos, weeks=COMMIT_ACTIVITY_WEEKS, repo_limit=COMMIT
 
 def lines_changed(repos, repo_limit=LINES_REPO_LIMIT, commit_cap=LINES_COMMIT_CAP,
                    history_days=LINES_HISTORY_DAYS):
-    """
-    Additions and deletions across recent commits authored by this account, in
-    the `repo_limit` repos with the most recent activity.
-
-    GitHub has no aggregate endpoint for this — the only way to get real
-    numbers is one API call per commit for its stats. That cost is bounded on
-    both axes: only a handful of repos are read, and only the most recent
-    `commit_cap` commits per repo, inside a `history_days` window. Both bounds
-    mean this is a recent-activity figure, not a lifetime total, and it dashes
-    out entirely rather than silently reporting a partial sum as complete.
-    """
     since = (date.today() - timedelta(days=history_days)).isoformat()
     candidates = sorted(
         (r for r in repos if not r["isPrivate"]),
-        key=lambda r: r.get("diskUsage") or 0, reverse=True
+        key=lambda r: r.get("pushedAt") or "", reverse=True
     )[:repo_limit]
 
     added = removed = 0
     got_any = False
     for r in candidates:
-        shas = gh(["api", f"repos/{OWNER}/{r['name']}/commits",
+        shas = gh(["api", f"repos/{r['nameWithOwner']}/commits",
                    "-X", "GET",
                    "-f", f"author={OWNER}",
                    "-f", f"since={since}",
@@ -220,7 +143,7 @@ def lines_changed(repos, repo_limit=LINES_REPO_LIMIT, commit_cap=LINES_COMMIT_CA
         if not isinstance(shas, list):
             continue
         for sha in shas[:commit_cap]:
-            stats = gh(["api", f"repos/{OWNER}/{r['name']}/commits/{sha}",
+            stats = gh(["api", f"repos/{r['nameWithOwner']}/commits/{sha}",
                        "--jq", "{a: .stats.additions, d: .stats.deletions}"])
             if isinstance(stats, dict) and stats.get("a") is not None:
                 added += stats["a"]
@@ -230,7 +153,6 @@ def lines_changed(repos, repo_limit=LINES_REPO_LIMIT, commit_cap=LINES_COMMIT_CA
 
 
 def get_all_repos():
-    # Fetch user repos + member orgs repos
     q = (f'{{user(login:"{OWNER}"){{'
          f'repositories(first:100){{nodes{{name nameWithOwner stargazerCount forkCount isPrivate primaryLanguage{{name}} licenseInfo{{name}} diskUsage pushedAt owner{{login}}}}}} '
          f'organizations(first:20){{nodes{{repositories(first:100){{nodes{{name nameWithOwner stargazerCount forkCount isPrivate primaryLanguage{{name}} licenseInfo{{name}} diskUsage pushedAt owner{{login}}}}}}}}}} '
@@ -244,7 +166,6 @@ def get_all_repos():
     for org in user["organizations"]["nodes"]:
         repos += org["repositories"]["nodes"]
 
-    # Deduplicate by nameWithOwner
     seen = set()
     unique_repos = []
     for r in repos:
@@ -262,8 +183,6 @@ def collect():
 
     public = [r for r in repos if not r["isPrivate"]]
 
-    # Releases are summed dynamically across every repo rather than a fixed
-    # list of names, so this stays correct as repos are added or renamed.
     releases = 0
     got_release = False
     for r in repos:
@@ -280,7 +199,6 @@ def collect():
     if r.get("primaryLanguage") and r["primaryLanguage"]["name"] not in EXCLUDED_LANGS
     )
 
-    # Top starred repos (including private if desired, currently restricted to public in logic, but here we change to use all repos)
     def format_name(r):
         return r["nameWithOwner"] if r["owner"]["login"] != OWNER else r["name"]
 
@@ -292,7 +210,6 @@ def collect():
                   "language": (r.get("primaryLanguage") or {}).get("name")}
                  for r in top_repos]
 
-    # Recently active repos
     recent_repos = sorted(
         (r for r in repos if r["name"] != OWNER),
         key=lambda r: r["pushedAt"], reverse=True
@@ -318,8 +235,7 @@ def collect():
     added, removed = lines_changed(repos)
     commit_activity = commit_activity_series(repos)
 
-    # Custom bio override
-    CUSTOM_BIO = "Hi, I'm Zubariel. Currently studying CS at uni. I make bots, web apps, tools, and pretty much whatever else I get into."  # Set this to your desired text, e.g., "Software Engineer & Coffee Enthusiast"
+    CUSTOM_BIO = "Hi, I'm Zubariel. Currently studying CS at uni. I make bots, web apps, tools, and pretty much whatever else I get into."
 
     return {
         "name": u.get("name") or OWNER,
@@ -357,22 +273,18 @@ def collect():
 
 
 def n(v):
-    """A number, or a dash when it could not be read. Never a zero by default."""
     if v is None:
         return "–"
     return f"{v:,}" if isinstance(v, int) and v >= 1000 else str(v)
 
 
 def n_years(v):
-    """3, not 3.0 — but 3.4 stays 3.4. Whole-number floats read as counts."""
     if v is None:
         return "–"
     return str(int(v)) if v == int(v) else f"{v:.1f}"
 
 
 def n_compact(v):
-    """Abbreviated form for figures that would otherwise be six-plus digits
-    wide (1.23m, 671k), matching how GitHub itself displays large counts."""
     if v is None:
         return "–"
     if v >= 1_000_000:
@@ -386,7 +298,6 @@ def esc(s):
     return (str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
 
 
-# Black and white, after zubs.me.
 THEMES = {
     "light": {
         "bg": "#ffffff", "card": "#ffffff", "ink": "#050505", "fg": "#050505",
@@ -400,8 +311,6 @@ THEMES = {
     },
 }
 
-# The theme is monochrome; colour is kept for things it says something about.
-# github-linguist colours, so languages look as they do everywhere on GitHub.
 LANG_COLOURS = {
     "Python": "#3572A5", "TypeScript": "#3178c6", "HTML": "#e34c26",
     "JavaScript": "#f1e05a", "Swift": "#F05138", "Astro": "#ff5a03",
@@ -413,8 +322,6 @@ STAR = "#e3b341"
 ADDED = "#2da44e"
 REMOVED = "#e5534b"
 
-# The site's three typefaces. An SVG shown in a README cannot fetch anything,
-# so they are embedded.
 FONTS = {"Unbounded": "unbounded", "Space Grotesk": "space-grotesk",
          "JetBrains Mono": "jetbrains-mono"}
 DISPLAY = '"Unbounded", sans-serif'
@@ -516,12 +423,10 @@ def tiles(d, c, y):
 
 
 def streaks(days):
-    """Longest and current run of days with at least one contribution."""
     longest = run = 0
     for _, v in days:
         run = run + 1 if v else 0
         longest = max(longest, run)
-    # A quiet today does not end a streak until the day is over.
     tail = days[:-1] if days and not days[-1][1] else days
     current = 0
     for _, v in reversed(tail):
@@ -537,7 +442,6 @@ def shade(hex_colour, factor):
 
 
 def skyline(d, c, y):
-    """The last year of contributions as an isometric city, one tower per day."""
     weeks = d["calendar"]
     if not weeks:
         return "", 0
@@ -556,9 +460,8 @@ def skyline(d, c, y):
     for i, week in enumerate(weeks):
         out.append(f'<g class="rise"{delay(0.3 + i * 0.025)}>')
         for day, v in week:
-            j = (day.weekday() + 1) % 7  # Sunday first, as on the profile graph
+            j = (day.weekday() + 1) % 7
             px, py = ox + (i - j) * dx, oy + (i + j) * dy
-            # Square root, so one huge day does not flatten every other one.
             z = 2 + (70 * (v / vmax) ** 0.5 if v else 0)
             level = 0 if not v else min(4, 1 + int(3.999 * (v / vmax) ** 0.5))
             col = c["levels"][level]
@@ -570,7 +473,6 @@ def skyline(d, c, y):
                 f'<path d="M{px:.1f} {t-b:.1f}l{a:.1f} {b:.1f}l{-a:.1f} {b:.1f}l{-a:.1f} {-b:.1f}z" fill="{col}"/>')
         out.append('</g>')
 
-    # The city runs corner to corner, leaving two empty triangles for figures.
     def figure(x, fy, value, label, anchor):
         out.append(text(x, fy, value, "big", anchor))
         out.append(text(x, fy + 17, label, "small", anchor))
@@ -583,7 +485,6 @@ def skyline(d, c, y):
 
 
 def pulse(d, c, y):
-    """Weekly commits across public repositories, as a line that draws itself."""
     a = d["commit_activity"]
     if not a or len(a["commits"]) < 2:
         return "", 0
@@ -668,7 +569,6 @@ def repositories(d, c, y):
 
 
 def details(d, c, y):
-    """Every remaining figure, plus the organizations contributed to."""
     lines = "–"
     if d["lines_added"] is not None:
         lines = f'+{n_compact(d["lines_added"])} / -{n_compact(d["lines_removed"])}'
@@ -720,7 +620,8 @@ def build(d, theme="dark"):
         if h:
             parts.append(svg)
             y += h + GAP
-    H = y - GAP + 1
+    parts.append(text(W - 4, y + 6, "© made by @_zubr.l", "small", "end"))
+    H = y + 14
 
     body = "\n".join(parts)
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W+2}" height="{H}" viewBox="-1 0 {W+2} {H}" role="img" aria-label="GitHub metrics for {OWNER}">
