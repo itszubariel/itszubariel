@@ -37,18 +37,18 @@ def search_count(q):
     return n if isinstance(n, int) else None
 
 
-def contributions_all_time():
-    total = 0
+def contributions_by_year():
+    years = {}
     for year in range(2021, date.today().year + 1):
         q = (f'{{user(login:"{OWNER}"){{contributionsCollection('
              f'from:"{year}-01-01T00:00:00Z",to:"{year}-12-31T23:59:59Z")'
              f'{{contributionCalendar{{totalContributions}}}}}}}}')
         d = gh(["api", "graphql", "-f", f"query={q}"])
         try:
-            total += d["data"]["user"]["contributionsCollection"]["contributionCalendar"]["totalContributions"]
+            years[year] = d["data"]["user"]["contributionsCollection"]["contributionCalendar"]["totalContributions"]
         except (TypeError, KeyError):
             return None
-    return total
+    return years
 
 
 def profile_extra():
@@ -178,6 +178,7 @@ def truncate_name(name, max_len=18):
     return name if len(name) <= max_len else name[:max_len-3] + "..."
 
 def collect():
+    by_year = contributions_by_year()
     repos = get_all_repos()
     u = profile_extra()
 
@@ -248,7 +249,8 @@ def collect():
         "starred": (u.get("starredRepositories") or {}).get("totalCount"),
         "watching": (u.get("watching") or {}).get("totalCount"),
         "sponsoring": (u.get("sponsorshipsAsSponsor") or {}).get("totalCount"),
-        "commits": contributions_all_time(),
+        "commits": sum(by_year.values()) if by_year else None,
+        "by_year": by_year,
         "prs": search_count(f"is:pr author:{OWNER}"),
         "prs_merged": search_count(f"is:pr author:{OWNER} is:merged"),
         "reviews": search_count(f"is:pr reviewed-by:{OWNER}"),
@@ -389,6 +391,7 @@ def hero(d, c, y):
 
     out.append(text(166, y + 62, d["name"], "name"))
     out.append(text(168, y + 86, f"@{OWNER}", "handle"))
+    out.append(f'<rect x="{168 + (len(OWNER) + 1) * 7.8 + 3:.1f}" y="{y+75}" width="7" height="13" fill="{c["ink"]}" class="cursor"/>')
     for i, line in enumerate(wrap(d["bio"] or "", 50)[:3]):
         out.append(text(168, y + 114 + i * 19, line, "body"))
     joined = f'{n_years(d["years"])} years on GitHub'
@@ -398,6 +401,34 @@ def hero(d, c, y):
     out.append(text(W - 32, y + 104, n(d["commits"]), "hero", "end"))
     out.append(text(W - 32, y + 128, "CONTRIBUTIONS", "title", "end"))
     out.append(text(W - 32, y + 145, "all time", "small", "end"))
+    return "".join(out), h
+
+
+def ticker(d, c, y):
+    items = []
+    if d["commits"] is not None:
+        items.append(f'{n(d["commits"])} contributions')
+    total = sum(cnt for _, cnt in d["languages"]) or 1
+    items += [f'{lang} {100 * cnt / total:.0f}%' for lang, cnt in d["languages"][:3]]
+    if d["stars"] is not None:
+        items.append(f'{n(d["stars"])} stars earned')
+    if d["releases"] is not None:
+        items.append(f'{n(d["releases"])} releases shipped')
+    if d["calendar"]:
+        longest, current = streaks([day for w in d["calendar"] for day in w])
+        items.append(f'{longest} day best streak')
+    if d["years"] is not None:
+        items.append(f'{n_years(d["years"])} years on github')
+    if len(items) < 3:
+        return "", 0
+    h = 36
+    unit = " / ".join(items).upper() + " / "
+    step = 7.6
+    length = len(unit) * step
+    row = lambda x: (f'<text x="{x:.1f}" y="{y+22}" class="tick" textLength="{length:.1f}" '
+                     f'lengthAdjust="spacing" xml:space="preserve">{esc(unit)}</text>')
+    out = [card(0, y, W, h)]
+    out.append(f'<g mask="url(#edge)"><g class="marquee" style="--shift:-{length:.1f}px">{row(0)}{row(length)}{row(2 * length)}</g></g>')
     return "".join(out), h
 
 
@@ -510,6 +541,62 @@ def pulse(d, c, y):
     return "".join(out), h
 
 
+def history(d, c, y, x, w, h):
+    years = d["by_year"]
+    if not years:
+        return ""
+    out = [card(x, y, w, h, "Year by year", "contributions")]
+    peak = max(years.values()) or 1
+    top, base = y + 74, y + 142
+    slot = (w - 40) / len(years)
+    bw = slot * 0.5
+    last = max(years)
+    for i, (year, v) in enumerate(sorted(years.items())):
+        bx = x + 20 + i * slot + (slot - bw) / 2
+        bh = max(3, (base - top) * v / peak)
+        strong = v == peak
+        out.append(f'<rect x="{bx:.1f}" y="{base - bh:.1f}" width="{bw:.1f}" height="{bh:.1f}" rx="3" '
+                   f'fill="{c["ink"]}" fill-opacity="{1 if strong else 0.28}" class="up"{delay(0.3 + i * 0.1)}/>')
+        out.append(text(bx + bw / 2, base - bh - 8, n(v), "small", "middle"))
+        out.append(text(bx + bw / 2, base + 18, f"{year}{'*' if year == last else ''}", "small", "middle"))
+    return "".join(out)
+
+
+def rhythm(d, c, y, x, w, h):
+    weeks = d["calendar"]
+    if not weeks:
+        return ""
+    days = [day for wk in weeks for day in wk]
+    totals = [0] * 7
+    for day, v in days:
+        totals[(day.weekday() + 1) % 7] += v
+    names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+    best = max(range(7), key=lambda i: totals[i])
+    peak = totals[best] or 1
+    active = sum(1 for _, v in days if v)
+    out = [card(x, y, w, h, "Weekly rhythm", f"busiest: {names[best].lower()}")]
+    top, base = y + 62, y + 142
+    slot = (w - 40) / 7
+    bw = slot * 0.5
+    for i, v in enumerate(totals):
+        bx = x + 20 + i * slot + (slot - bw) / 2
+        bh = max(3, (base - top) * v / peak)
+        out.append(f'<rect x="{bx:.1f}" y="{base - bh:.1f}" width="{bw:.1f}" height="{bh:.1f}" rx="3" '
+                   f'fill="{c["ink"]}" fill-opacity="{1 if i == best else 0.28}" class="up"{delay(0.3 + i * 0.07)}/>')
+        out.append(text(bx + bw / 2, base + 18, names[i][:3], "small", "middle"))
+    out.append(text(x + 20, y + h - 14, f"{active} of {len(days)} days active", "small"))
+    return "".join(out)
+
+
+def pair(d, c, y):
+    h = 202
+    w = (W - GAP) / 2
+    left, right = history(d, c, y, 0, w, h), rhythm(d, c, y, w + GAP, w, h)
+    if not (left or right):
+        return "", 0
+    return left + right, h
+
+
 def languages(d, c, y):
     langs = d["languages"]
     if not langs:
@@ -615,7 +702,7 @@ def details(d, c, y):
 def build(d, theme="dark"):
     c = THEMES[theme]
     parts, y = [], 1
-    for section in (hero, tiles, skyline, pulse, languages, repositories, details):
+    for section in (hero, ticker, tiles, skyline, pulse, pair, languages, repositories, details):
         svg, h = section(d, c, y)
         if h:
             parts.append(svg)
@@ -630,6 +717,10 @@ def build(d, theme="dark"):
     <stop offset="0" stop-color="{c["ink"]}" stop-opacity="{c["glow"]}"/><stop offset="1" stop-color="{c["ink"]}" stop-opacity="0"/>
   </linearGradient>
   <radialGradient id="light"><stop offset="0" stop-color="{c["ink"]}" stop-opacity="{c["glow"]}"/><stop offset="1" stop-color="{c["ink"]}" stop-opacity="0"/></radialGradient>
+  <linearGradient id="edgefade" x1="0" y1="0" x2="{W}" y2="0" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#000"/><stop offset=".07" stop-color="#fff"/><stop offset=".93" stop-color="#fff"/><stop offset="1" stop-color="#000"/>
+  </linearGradient>
+  <mask id="edge" maskUnits="userSpaceOnUse" x="0" y="0" width="{W}" height="4000"><rect width="{W}" height="4000" fill="url(#edgefade)"/></mask>
   <pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="{c["edge"]}"/></pattern>
 </defs>
 <style>
@@ -644,6 +735,10 @@ def build(d, theme="dark"):
   .handle {{ font: 600 13px {MONO}; fill: {c["muted"]}; }}
   .title {{ font: 600 11px {MONO}; letter-spacing: 1.6px; fill: {c["muted"]}; }}
   .small {{ font-size: 11.5px; font-weight: 400; fill: {c["muted"]}; }}
+  .tick {{ font: 500 11px {MONO}; letter-spacing: 1px; fill: {c["muted"]}; white-space: pre; }}
+  .marquee {{ animation: marquee 60s linear infinite; }}
+  .cursor {{ animation: cursor 1.1s steps(1) infinite; }}
+  .up {{ transform-box: fill-box; transform-origin: bottom; animation: up .9s cubic-bezier(.2,.9,.3,1.1) backwards; }}
   .rise {{ animation: rise .7s cubic-bezier(.2,.9,.3,1.2) backwards; }}
   .grow {{ transform-box: fill-box; transform-origin: left; animation: grow 1.2s ease-out .3s backwards; }}
   .draw {{ stroke-dasharray: 1; animation: draw 2.4s ease-out .4s backwards; }}
@@ -652,6 +747,9 @@ def build(d, theme="dark"):
   .drift {{ animation: drift 14s ease-in-out infinite alternate; }}
   .blink {{ animation: blink 1.8s ease-in-out infinite; }}
   .ping {{ transform-box: fill-box; transform-origin: center; animation: ping 1.8s ease-out infinite; }}
+  @keyframes marquee {{ to {{ transform: translateX(var(--shift)); }} }}
+  @keyframes cursor {{ 50% {{ opacity: 0; }} }}
+  @keyframes up {{ from {{ transform: scaleY(0); }} }}
   @keyframes rise {{ from {{ opacity: 0; transform: translateY(18px); }} }}
   @keyframes grow {{ from {{ transform: scaleX(0); }} }}
   @keyframes draw {{ from {{ stroke-dashoffset: 1; }} }}
