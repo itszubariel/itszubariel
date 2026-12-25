@@ -201,7 +201,7 @@ def collect():
 
     added, removed = lines_changed(repos)
 
-    CUSTOM_BIO = "Hi, I'm Zubariel. Currently studying CS at uni. I make bots, web apps, tools, and pretty much whatever else I get into."
+    CUSTOM_BIO = "I've been writing code for about five years, building web apps, Discord bots, developer tools, and a fair bit more. I'm currently studying Computer Science at Western Sydney University."
 
     return {
         "name": u.get("name") or OWNER,
@@ -367,7 +367,7 @@ def hero(d, c, y):
     out.append(text(166, y + 62, d["name"], "name"))
     out.append(text(168, y + 86, f"@{OWNER}", "handle"))
     out.append(f'<rect x="{168 + (len(OWNER) + 1) * 7.8 + 3:.1f}" y="{y+75}" width="7" height="13" fill="{c["ink"]}" class="cursor"/>')
-    for i, line in enumerate(wrap(d["bio"] or "", 50)[:3]):
+    for i, line in enumerate(wrap(d["bio"] or "", 68)[:3]):
         out.append(text(168, y + 114 + i * 19, line, "body"))
     joined = f'{n_years(d["years"])} years on GitHub'
     out.append(text(168, y + 178, f'{joined}  ·  {n(d["followers"])} followers  ·  '
